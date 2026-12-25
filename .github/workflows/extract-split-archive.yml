@@ -1,0 +1,65 @@
+name: Extract ReXoRa uploaded archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify split ZIP parts
+        shell: pwsh
+        run: |
+          $required = @("bdcamsetup.z01", "bdcamsetup.zip")
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) {
+              throw "Missing archive part: $file"
+            }
+          }
+
+      - name: Install 7-Zip
+        shell: pwsh
+        run: |
+          choco install 7zip -y --no-progress
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) {
+            throw "7-Zip was not installed at the expected location."
+          }
+          "SEVEN_ZIP=$sevenZip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Extract split ZIP into repository root
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:GITHUB_WORKSPACE "bdcamsetup.zip"
+          $output = $env:GITHUB_WORKSPACE
+          & $env:SEVEN_ZIP x $archive "-o$output" -y
+          if ($LASTEXITCODE -ne 0) {
+            throw "7-Zip extraction failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Remove uploaded archive parts
+        shell: pwsh
+        run: |
+          Remove-Item "bdcamsetup.z01", "bdcamsetup.zip" -Force
+
+      - name: Commit extracted files to repository root
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "No extracted changes to commit."
+            exit 0
+          }
+          git commit -m "Extract uploaded split archive into repository root"
+          git push
