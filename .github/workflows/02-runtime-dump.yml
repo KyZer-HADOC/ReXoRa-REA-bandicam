@@ -39,6 +39,14 @@ jobs:
           "MAIN_EXE=$($main.FullName)" | Out-File $env:GITHUB_ENV -Append
           "ORIG_SHA256=$((Get-FileHash $main.FullName -Algorithm SHA256).Hash)" | Out-File $env:GITHUB_ENV -Append
 
+      - name: Write analyzer
+        shell: pwsh
+        run: |
+          # analyze.py එක repo එකට commit කරන්න (stage 1 එකේ content එකම)
+          if (-not (Test-Path "$env:GITHUB_WORKSPACE\analyze.py")) {
+            throw "analyze.py missing - commit it to the repo root first"
+          }
+
       - name: Tooling
         shell: pwsh
         run: |
