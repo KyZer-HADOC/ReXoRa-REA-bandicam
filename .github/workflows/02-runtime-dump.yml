@@ -273,8 +273,7 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\reports" | Out-Null
           $fill = "$env:GITHUB_WORKSPACE\reports\11-section-fill.txt"
-          "va            len      nonzero_dump  nonzero_orig  rpm" | Set-Content $fill
-          $orig = [IO.File]::ReadAllBytes($env:MAIN_EXE)
+          "va            len      nonzero_dump  rpm" | Set-Content $fill
 
           foreach ($s in $secs) {
             $va = [int]$s[0]; $len = [int]$s[1]
@@ -284,11 +283,7 @@ jobs:
             if ($ok) { [Array]::Copy($tmp, 0, $buf, $va, $len) }
             $nz = 0
             for ($j = 0; $j -lt $len; $j++) { if ($tmp[$j] -ne 0) { $nz++ } }
-            $nzo = 0
-            for ($j = 0; $j -lt $len; $j++) {
-              if (($va + $j) -lt $orig.Length -and $orig[$va + $j] -ne 0) { $nzo++ }
-            }
-            ("0x{0:x8}  0x{1:x}  {2}  {3}  {4}" -f $va, $len, $nz, $nzo, $ok) | Add-Content $fill
+            ("0x{0:x8}  0x{1:x}  {2}  {3}" -f $va, $len, $nz, $ok) | Add-Content $fill
           }
           [M]::CloseHandle($h)
 
@@ -317,10 +312,11 @@ jobs:
           '@
           Add-Type -TypeDefinition $cs
           $proc = Get-Process -Id $env:TARGET_PID
+          $proc.Refresh()
           $base = [Int64]$proc.MainModule.BaseAddress
           $ph = [T]::OpenProcess(0x1F0FFF, $false, [int]$env:TARGET_PID)
           $out = "$env:GITHUB_WORKSPACE\reports\12-oep.txt"
-          ("module_base=0x{0:x}" -f $base) | Set-Content $out
+          ("module_base=0x{0:x} threads={1}" -f $base, $proc.Threads.Count) | Set-Content $out
           foreach ($t in $proc.Threads) {
             $th = [T]::OpenThread(0x1F0FFF, $false, [uint32]$t.Id)
             if ($th -eq [IntPtr]::Zero) { continue }
@@ -378,6 +374,79 @@ jobs:
           }
           Get-ChildItem "$env:GITHUB_WORKSPACE\reports" | Select-Object Name, Length | Format-Table -AutoSize
 
+      - name: Diagnostics
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $py = @'
+          import sys, re, os, collections
+          import pefile
+          from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+
+          target = sys.argv[1]
+          data = open(target, "rb").read()
+          pe = pefile.PE(data=data, fast_load=False)
+          IB = pe.OPTIONAL_HEADER.ImageBase
+          md = Cs(CS_ARCH_X86, CS_MODE_64)
+          rep = os.path.join(os.environ.get("GITHUB_WORKSPACE", "."), "reports")
+          os.makedirs(rep, exist_ok=True)
+          L = []
+
+          def secname(off):
+              for s in pe.sections:
+                  if s.PointerToRawData <= off < s.PointerToRawData + max(s.SizeOfRawData, 1):
+                      return s.Name.rstrip(b"\x00").decode(errors="replace") or "<unnamed>"
+              return "?"
+
+          L.append("== PER-SECTION DECODE STATS ==")
+          for s in pe.sections:
+              nm = s.Name.rstrip(b"\x00").decode(errors="replace") or "<unnamed>"
+              if s.SizeOfRawData == 0:
+                  L.append(f"{nm:14} skipped (rs=0)"); continue
+              code = data[s.PointerToRawData:s.PointerToRawData + s.SizeOfRawData]
+              n = 0; nrip = 0; tgts = collections.Counter()
+              for ins in md.disasm(code, IB + s.VirtualAddress):
+                  n += 1
+                  o = ins.op_str
+                  if "rip" in o:
+                      m = re.search(r"rip ([+-]) (0x[0-9a-f]+)", o)
+                      if m:
+                          d = int(m.group(2), 16) * (1 if m.group(1) == "+" else -1)
+                          tgts[ins.address + ins.size + d] += 1
+                          nrip += 1
+              top = ", ".join(f"0x{t:x}x{c}" for t, c in tgts.most_common(8))
+              L.append(f"{nm:14} insn={n} ripref={nrip} top=[{top}]")
+
+          L.append("")
+          n_imp = sum(len(e.imports) for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []))
+          L.append(f"== IMPORTS parsed: {n_imp} ==")
+          idata = next((s for s in pe.sections if s.Name.rstrip(b"\x00") == b".idata"), None)
+          if idata:
+              L.append("idata head: " + data[idata.PointerToRawData:idata.PointerToRawData + 64].hex())
+
+          L.append("== 'bandicam' HITS ==")
+          hits = 0
+          pats = [(re.compile(rb"bandicam", re.I), "a"),
+                  (re.compile(b"b\x00a\x00n\x00d\x00i\x00c\x00a\x00m\x00"), "u")]
+          for rx, lab in pats:
+              for m in rx.finditer(data):
+                  if hits > 200: break
+                  hits += 1
+                  off = m.start()
+                  try: rva = pe.get_rva_from_offset(off)
+                  except Exception: continue
+                  raw = data[max(0, off - 40):off + 80]
+                  txt = raw.decode("utf-16-le" if lab == "u" else "ascii", errors="replace")
+                  txt = "".join(ch if 32 <= ord(ch) < 127 else "." for ch in txt)
+                  L.append(f"[{lab}] rva=0x{rva:x} sec={secname(off)} :: {txt}")
+          open(os.path.join(rep, "13-diag.txt"), "w").write("\n".join(L))
+          print("\n".join(L[:80]))
+          '@
+          Set-Content -Path "$env:GITHUB_WORKSPACE\diag.py" -Value $py -Encoding utf8
+          $d = Get-ChildItem "dumps" -Recurse -Include *.exe -File -ErrorAction SilentlyContinue |
+               Where-Object { $_.Length -gt 3000000 } | Select-Object -First 1
+          if ($d) { python "$env:GITHUB_WORKSPACE\diag.py" $d.FullName }
+
       - name: Upload dumps
         if: always()
         uses: actions/upload-artifact@v4
@@ -393,7 +462,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add reports analyze.py
+          git add reports analyze.py diag.py
           git diff --cached --quiet; if ($LASTEXITCODE -eq 0) { exit 0 }
           git commit -m "recon: runtime unpack dump analysis"
           git push
