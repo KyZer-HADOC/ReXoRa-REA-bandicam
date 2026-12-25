@@ -1,0 +1,112 @@
+== PER-SECTION DECODE STATS ==
+.text          insn=14593 ripref=1861 top=[0x14042e320x461, 0x1404a1df0x47, 0x1404a1e18x47, 0x1404a1e40x47, 0x14049fe58x42, 0x1404a7a18x41, 0x1404a79b0x39, 0x140495c70x36]
+.rdata         insn=14 ripref=0 top=[]
+.data          insn=431 ripref=1 top=[0x15054a451x1]
+.pdata         insn=8 ripref=0 top=[]
+.BANDISH       insn=256 ripref=0 top=[]
+               insn=90 ripref=2 top=[0x14063703ax1, 0x140647042x1]
+.reloc         insn=14 ripref=0 top=[]
+.idata         insn=10 ripref=0 top=[]
+.tls           insn=2040 ripref=0 top=[]
+.rsrc          insn=236 ripref=1 top=[0x1306b906ex1]
+.themida       insn=516 ripref=0 top=[]
+.boot          insn=248 ripref=0 top=[]
+.reloc         insn=7 ripref=0 top=[]
+
+== IMPORTS parsed: 0 ==
+idata head: 6b65726e656c33322e646c6c0000004765744d6f64756c6548616e646c6541005553455233322e646c6c000000446566657257696e646f77506f730047444933
+== 'bandicam' HITS ==
+[a] rva=0x4ff5eb sec=.rdata :: S.\U....E............E:\w\devel\CAP2025\bandicam\bin\bdcame.pdb......................GCTL.....<...text$di.....L...[@..te
+[u] rva=0x4a1468 sec=.rdata :: .crc....%s  ..%s....bandicam_start..bdcam32.bin.Bandicam2.x.
+[u] rva=0x4a695a sec=.rdata :: %04d...https://cert.bandicam.com/bandicam/eng/checkuser.php.
+[u] rva=0x4a6974 sec=.rdata :: //cert.bandicam.com/bandicam/eng/checkuser.php....email=%s&s
+[u] rva=0x4a6a2a sec=.rdata :: s..52.79.86.85.cert.bandicam.com.. .........................
+[u] rva=0x4a6e58 sec=.rdata :: CK_TIME.https://www.bandicam.com/downloads/version_eng.ini..
+[u] rva=0x4a6f78 sec=.rdata :: DOWNLOAD_EXE_PATH...bandicam.ini....VERSION.[%d]........http
+[u] rva=0x4a6fda sec=.rdata :: .......https://cert.bandicam.com/bandicam/eng/register.php..
+[u] rva=0x4a6ff4 sec=.rdata :: //cert.bandicam.com/bandicam/eng/register.php...............
+[u] rva=0x4a70da sec=.rdata :: .....?.https://cert.bandicam.com/bandicam/eng/uninstall.php.
+[u] rva=0x4a70f4 sec=.rdata :: //cert.bandicam.com/bandicam/eng/uninstall.php....https://ce
+[u] rva=0x4a714a sec=.rdata :: php....https://cert.bandicam.com/bandicam/eng/unregister.php
+[u] rva=0x4a7164 sec=.rdata :: //cert.bandicam.com/bandicam/eng/unregister.php...email=%s&s
+[u] rva=0x4a71f8 sec=.rdata :: s.......https://www.bandicam.com/store/renew-paynow.php?rene
+[u] rva=0x4a72e8 sec=.rdata :: ial}....https://www.bandicam.com/store/upgrade-paynow.php?up
+[u] rva=0x4a88a2 sec=.rdata :: of Bandicam at 'www.bandicam.co.kr'........https://www.bandi
+[u] rva=0x4a88e8 sec=.rdata :: ........https://www.bandicam.co.kr/downloads/...resource.h..
+[u] rva=0x4a8a28 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_download&p
+[u] rva=0x4a9240 sec=.rdata :: ersion..https://www.bandicam.com....ui_language.https://cert
+[u] rva=0x4a9292 sec=.rdata :: nguage.https://cert.bandicam.com...ui_locale...TEXT_INIT_FAI
+[u] rva=0x4a9488 sec=.rdata :: se......https://www.bandicam.com/app_info/index2.php....?v=.
+[u] rva=0x4a9648 sec=.rdata :: _CAP....https://www.bandicam.com/f.php?id=eng_app_fail_acap.
+[u] rva=0x4a9738 sec=.rdata :: EFILE...https://www.bandicam.com/f.php?id=eng_app_fail_cfile
+[u] rva=0x4a9948 sec=.rdata :: .wav....https://www.bandicam.com/f.php?id=eng_app_renew.http
+[u] rva=0x4a99a8 sec=.rdata :: p_renew.https://www.bandicam.com/f.php?id=eng_app_upgrade_li
+[u] rva=0x4a9a08 sec=.rdata :: p_upgrade_license...bandicam99..TEXT_TARGET_CLOSE...TEXT_TAR
+[u] rva=0x4a9b68 sec=.rdata :: DEVICE..https://www.bandicam.com/f.php?id=eng_app_target....
+[u] rva=0x4ac448 sec=.rdata :: LAY. - .https://www.bandicam.com/f.php?id=eng_app_buyonline.
+[u] rva=0x4ac588 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_home..info
+[u] rva=0x4ac878 sec=.rdata :: 02d-%03d............bandicam................ ...............
+[u] rva=0x4b5b38 sec=.rdata :: .....e..https://www.bandicam.com/f.php?id=eng_app_uac_privil
+[u] rva=0x4b68d8 sec=.rdata :: fps.....https://www.bandicam.com/f.php?id=eng_app_device....
+[u] rva=0x4b7278 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_nvenc.....
+[u] rva=0x4b7f98 sec=.rdata :: id://...https://www.bandicam.com/buy/upgrade/...https://www.
+[u] rva=0x4b7fe8 sec=.rdata :: rade/...https://www.bandicam.co.kr/buy/upgrade/.https://www.
+[u] rva=0x4b8038 sec=.rdata :: pgrade/.https://www.bandicam.cn/buy/upgrade/....https://www.
+[u] rva=0x4b8088 sec=.rdata :: ade/....https://www.bandicam.jp/buy/upgrade/................
+[u] rva=0x4b8748 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_qsv.......
+[u] rva=0x4bb1c8 sec=.rdata :: ME......https://www.bandicam.com/f.php?id=eng_app_task_sched
+[u] rva=0x4bb958 sec=.rdata :: PPED....https://www.bandicam.com/f.php?id=eng_app_srec......
+[u] rva=0x4bd660 sec=.rdata :: TN_UPDATE_LEARNMORE.bandicam company....TEXT_UPDATE_IN_PROGR
+[u] rva=0x4bd6ce sec=.rdata :: PROGRESS.https://dl.bandicam.com.bandicam-setup.exe.........
+[u] rva=0x4bd6e8 sec=.rdata :: s://dl.bandicam.com.bandicam-setup.exe......................
+[u] rva=0x4be028 sec=.rdata :: EED.....https://www.bandicam.com/f.php?id=eng_app_bandicut_i
+[u] rva=0x4be098 sec=.rdata :: ut_info.https://www.bandicam.com/f.php?id=eng_app_bandicut..
+[u] rva=0x4be138 sec=.rdata :: FAILED..https://www.bandicam.com/f.php?id=eng_app_bandicut_c
+[u] rva=0x4bf0a8 sec=.rdata :: 224.....https://www.bandicam.com/f.php?id=eng_app_aud_format
+[u] rva=0x4bf5e8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_failed_to_
+[u] rva=0x4bf688 sec=.rdata :: CCEEDED.https://www.bandicam.com/f.php?id=eng_app_fail_conn_
+[u] rva=0x4bf728 sec=.rdata :: EGISTER.https://www.bandicam.com/f.php?id=eng_app_complete_r
+[u] rva=0x4c09e8 sec=.rdata :: ...s....https://www.bandicam.com/f.php?id=eng_app_caution_hk
+[u] rva=0x4c0e78 sec=.rdata :: .......lhttps://www.bandicam.com/f.php?id=eng_app_rec_on_sta
+[u] rva=0x4c17a8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_langfile..
+[u] rva=0x4c3cf8 sec=.rdata :: A.......https://www.bandicam.com/f.php?id=eng_app_youtube_er
+[u] rva=0x4c431c sec=.rdata :: ndicam (https://www.bandicam.com).https://vimeo.com...TEXT_U
+[u] rva=0x4c43b8 sec=.rdata :: ORD.....https://www.bandicam.com/f.php?id=eng_app_vimeo.....
+[u] rva=0x4c493a sec=.rdata :: corder (https://www.bandicam.com)......https://www.bandicam.
+[u] rva=0x4c4978 sec=.rdata :: m)......https://www.bandicam.com/f.php?id=eng_app_youtube...
+[u] rva=0x4c5238 sec=.rdata :: INFO....https://www.bandicam.com/faqs...ID_BTN_UPGRADE_LICEN
+[u] rva=0x4c53c8 sec=.rdata :: EXPIRED.https://www.bandicam.com/f.php?id=eng_app_register..
+[u] rva=0x4c5468 sec=.rdata :: E_INFO..https://www.bandicam.com/f.php?id=eng_app_faq.......
+[u] rva=0x4c98b8 sec=.rdata :: ent.com.https://www.bandicam.com/oauth/youtube/bandicam-logi
+[u] rva=0x4c98ee sec=.rdata :: m.com/oauth/youtube/bandicam-login-success.php?lang=%s...TEX
+[u] rva=0x4c9a58 sec=.rdata :: N.......https://www.bandicam.com/oauth/gdrive/bandicam-login
+[u] rva=0x4c9a8c sec=.rdata :: am.com/oauth/gdrive/bandicam-login-success.php?lang=%s....pr
+[u] rva=0x4c9b88 sec=.rdata :: _CANCEL.https://www.bandicam.com/oauth/vimeo/bandicam-login-
+[u] rva=0x4c9bba sec=.rdata :: cam.com/oauth/vimeo/bandicam-login-success.php?lang=%s.TEXT_
+[u] rva=0x4c9d68 sec=.rdata :: ........https://www.bandicam.com/oauth/vimeo/bandicam-upload
+[u] rva=0x4c9d9a sec=.rdata :: cam.com/oauth/vimeo/bandicam-uploaded.php......Y2ViN2MxNjQzO
+[u] rva=0x4c9fe8 sec=.rdata :: dy......https://www.bandicam.com/f.php?id=eng_app_target_gam
+[u] rva=0x4ca0a8 sec=.rdata :: AD......https://www.bandicam.com/f.php?id=eng_app_target_ful
+[u] rva=0x4ca118 sec=.rdata :: _full...https://www.bandicam.com/f.php?id=eng_app_target_rec
+[u] rva=0x4ca188 sec=.rdata :: _rect...https://www.bandicam.com/f.php?id=eng_app_target_mou
+[u] rva=0x4ca1f8 sec=.rdata :: _mouse..https://www.bandicam.com/f.php?id=eng_app_target_win
+[u] rva=0x4ca268 sec=.rdata :: _window.https://www.bandicam.com/f.php?id=eng_app_target_aud
+[u] rva=0x4ca2d8 sec=.rdata :: _audio..https://www.bandicam.com/f.php?id=eng_app_target_dev
+[u] rva=0x4cc948 sec=.rdata :: .......shttps://www.bandicam.com/f.php?id=eng_app_format_fps
+[u] rva=0x4ccdd8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_h264_fourc
+[u] rva=0x4ce498 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_text_overl
+[u] rva=0x4cede8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_external_codec
+[u] rva=0x4cfae8 sec=.rdata :: f.......https://www.bandicam.com/f.php?id=eng_app_format....
+[u] rva=0x4cfb58 sec=.rdata :: ....50%.https://www.bandicam.com/f.php?id=eng_app_h264_profi
+[u] rva=0x4d0318 sec=.rdata :: _RECT...https://www.bandicam.com/f.php?id=eng_app_webcam_ove
+[u] rva=0x4d1038 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_effect....
+[u] rva=0x4d1a98 sec=.rdata :: 2.......https://www.bandicam.com/f.php?id=eng_app_keystroke.
+[u] rva=0x4d1ed8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_logo......
+[u] rva=0x4d2f28 sec=.rdata :: exe.....https://www.bandicam.com/f.php?id=eng_app_sound_audi
+[u] rva=0x4d2fb8 sec=.rdata :: %d).....https://www.bandicam.com/f.php?id=eng_app_sound.....
+[u] rva=0x4d3758 sec=.rdata :: ERE.....https://www.bandicam.com/f.php?id=eng_app_text......
+[u] rva=0x4d3c18 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_webcam....
+[u] rva=0x4dbea8 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_gdrive_err
+[u] rva=0x4dc398 sec=.rdata :: ........https://www.bandicam.com/f.php?id=eng_app_gdrive....
+[u] rva=0x684402 sec=         :: ...............Exit bandicam.................Shutdown your c
+[u] rva=0x68a9e8 sec=         :: ................Ex) bandicam 2015-02-05 18-43-32-303.avi....
