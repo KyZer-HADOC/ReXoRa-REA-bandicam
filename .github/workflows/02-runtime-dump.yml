@@ -5,7 +5,7 @@ on:
     inputs:
       wait_seconds:
         description: Seconds to let Themida finish unpacking
-        default: "30"
+        default: "45"
         required: true
 
 permissions:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   dump:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,59 +118,74 @@ jobs:
               if len(L) > 4000: break
           open(os.path.join(rep, f"{tag}-03-filtered-strings.txt"), "w").write("\n".join(L))
 
-          t = next((s for s in pe.sections if s.Name.rstrip(b"\x00") == b".text"), None)
+          secs = list(pe.sections)
+          t = next((s for s in secs if s.Name.rstrip(b"\x00") == b".text"), None)
           if t is None: sys.exit("no .text")
-          code = data[t.PointerToRawData:t.PointerToRawData + t.SizeOfRawData]
-          base = IB + t.VirtualAddress
-          tstart, tend = base, base + t.SizeOfRawData
 
           def func_start(addr):
-              lo = max(tstart, addr - 600)
-              chunk = data[pe.get_offset_from_rva(lo - IB):pe.get_offset_from_rva(addr - IB)]
+              lo = max(IB + t.VirtualAddress, addr - 600)
+              try:
+                  a = pe.get_offset_from_rva(lo - IB)
+                  b = pe.get_offset_from_rva(addr - IB)
+              except Exception:
+                  return addr
+              chunk = data[a:b]
               last = 0
               for m in re.finditer(rb"\xcc{2,}", chunk):
                   last = m.end()
               return lo + last if last else lo
 
+          def scan(section):
+              code = data[section.PointerToRawData:section.PointerToRawData + section.SizeOfRawData]
+              base = IB + section.VirtualAddress
+              return md.disasm(code, base)
+
           want = {r: lab for lab, r in sites}
           refs, iatrefs, imms = [], [], []
           IMMS = {0x258, 0x927c0, 600, 600000, 10, 3600, 0xE10}
 
-          for ins in md.disasm(code, base):
-              o = ins.op_str
-              tgt = None
-              if "rip" in o:
-                  m = re.search(r"rip \+ (0x[0-9a-f]+)", o)
-                  if m: tgt = ins.address + ins.size + int(m.group(1), 16)
-                  else:
-                      m = re.search(r"rip - (0x[0-9a-f]+)", o)
-                      if m: tgt = ins.address + ins.size - int(m.group(1), 16)
-              if tgt is not None:
-                  rv = tgt - IB
-                  if rv in want:
-                      refs.append((want[rv], rv, ins.address, ins.mnemonic, o))
-                  if tgt in iat:
-                      iatrefs.append((iat[tgt], ins.address, ins.mnemonic, o))
-              if ins.mnemonic in ("cmp", "sub", "add", "mov", "lea"):
-                  m = re.search(r", (0x[0-9a-f]+)$", o)
-                  if m and int(m.group(1), 16) in IMMS:
-                      imms.append((int(m.group(1), 16), ins.address, ins.mnemonic, o))
+          for section in secs:
+              if section.SizeOfRawData == 0: continue
+              try:
+                  for ins in scan(section):
+                      o = ins.op_str
+                      tgt = None
+                      if "rip" in o:
+                          m = re.search(r"rip \+ (0x[0-9a-f]+)", o)
+                          if m: tgt = ins.address + ins.size + int(m.group(1), 16)
+                          else:
+                              m = re.search(r"rip - (0x[0-9a-f]+)", o)
+                              if m: tgt = ins.address + ins.size - int(m.group(1), 16)
+                      if tgt is not None:
+                          rv = tgt - IB
+                          if rv in want:
+                              refs.append((want[rv], rv, ins.address, ins.mnemonic, o))
+                          if tgt in iat:
+                              iatrefs.append((iat[tgt], ins.address, ins.mnemonic, o))
+                      if ins.mnemonic in ("cmp", "sub", "add", "mov", "lea"):
+                          m = re.search(r", (0x[0-9a-f]+)$", o)
+                          if m and int(m.group(1), 16) in IMMS:
+                              imms.append((int(m.group(1), 16), ins.address, ins.mnemonic, o))
+              except Exception as ex:
+                  print("scan error", section.Name, ex)
 
           L = ["== STRING XREFS =="]
-          for lab, rv, a, mn, o in refs[:400]:
-              off = pe.get_offset_from_rva(a - IB)
+          for lab, rv, a, mn, o in refs[:600]:
+              try: off = pe.get_offset_from_rva(a - IB)
+              except Exception: continue
               L.append(f"{lab} -> str@{hex(rv)} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
               L.append(f"   ctx {ctx(off)}")
           open(os.path.join(rep, f"{tag}-04-string-xrefs.txt"), "w").write("\n".join(L) or "none")
 
           L = ["== IAT XREFS =="]
-          for nm, a, mn, o in iatrefs[:2000]:
+          for nm, a, mn, o in iatrefs[:3000]:
               L.append(f"{nm} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
           open(os.path.join(rep, f"{tag}-05-iat-xrefs.txt"), "w").write("\n".join(L) or "none")
 
           L = ["== IMMEDIATES =="]
-          for v, a, mn, o in imms[:2000]:
-              off = pe.get_offset_from_rva(a - IB)
+          for v, a, mn, o in imms[:3000]:
+              try: off = pe.get_offset_from_rva(a - IB)
+              except Exception: continue
               L.append(f"{hex(v)} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
               L.append(f"   ctx {ctx(off)}")
           open(os.path.join(rep, f"{tag}-06-immediates.txt"), "w").write("\n".join(L) or "none")
@@ -230,43 +245,110 @@ jobs:
           if ($h -eq [IntPtr]::Zero) { throw "OpenProcess failed" }
           $proc = Get-Process -Id $env:TARGET_PID
           $base = [Int64]$proc.MainModule.BaseAddress
+
           $hdr = New-Object byte[] 0x1000
           $r = [IntPtr]::Zero
           [void][M]::ReadProcessMemory($h, [IntPtr]$base, $hdr, 0x1000, [ref]$r)
-          $e = [BitConverter]::ToInt32($hdr, 0x3C)
-          $nsec = [BitConverter]::ToUInt16($hdr, $e + 6)
-          $optsz = [BitConverter]::ToUInt16($hdr, $e + 20)
+          $e       = [BitConverter]::ToInt32($hdr, 0x3C)
+          $nsec    = [BitConverter]::ToUInt16($hdr, $e + 6)
+          $optsz   = [BitConverter]::ToUInt16($hdr, $e + 20)
           $sizeimg = [int][BitConverter]::ToUInt32($hdr, $e + 24 + 56)
-          $sizehdr = [BitConverter]::ToUInt32($hdr, $e + 24 + 60)
+          $sizehdr = [int][BitConverter]::ToUInt32($hdr, $e + 24 + 60)
           $buf = New-Object byte[] $sizeimg
-          [Array]::Copy($hdr, 0, $buf, 0, [Math]::Min([int]$sizehdr, 0x1000))
-          $secs = @()
+          [Array]::Copy($hdr, 0, $buf, 0, [Math]::Min($sizehdr, 0x1000))
+
           $so = $e + 24 + $optsz
+          $secs = @()
           for ($i = 0; $i -lt $nsec; $i++) {
-            $b = $so + ($i * 40)
+            $b  = $so + ($i * 40)
+            $vs = [BitConverter]::ToUInt32($hdr, $b + 8)
             $va = [BitConverter]::ToUInt32($hdr, $b + 12)
             $rs = [BitConverter]::ToUInt32($hdr, $b + 16)
-            $secs += ,@($va, $rs)
-            if ($rs -gt 0) {
-              $tmp = New-Object byte[] $rs
-              if ([M]::ReadProcessMemory($h, [IntPtr]($base + $va), $tmp, $rs, [ref]$r)) {
-                [Array]::Copy($tmp, 0, $buf, $va, $rs)
-              }
+            $len = [int]([Math]::Ceiling([Math]::Max($vs, $rs) / 512.0) * 512)
+            if ($len -le 0) { $len = 512 }
+            [BitConverter]::GetBytes([uint32]$va).CopyTo($buf, $b + 20)
+            [BitConverter]::GetBytes([uint32]$len).CopyTo($buf, $b + 16)
+            $secs += ,@($va, $len, (($va + $len) -le $sizeimg))
+          }
+
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\reports" | Out-Null
+          $fill = "$env:GITHUB_WORKSPACE\reports\11-section-fill.txt"
+          "va            len      nonzero_dump  nonzero_orig  rpm" | Set-Content $fill
+          $orig = [IO.File]::ReadAllBytes($env:MAIN_EXE)
+
+          foreach ($s in $secs) {
+            $va = [int]$s[0]; $len = [int]$s[1]
+            if (-not $s[2]) { continue }
+            $tmp = New-Object byte[] $len
+            $ok = [M]::ReadProcessMemory($h, [IntPtr]($base + $va), $tmp, $len, [ref]$r)
+            if ($ok) { [Array]::Copy($tmp, 0, $buf, $va, $len) }
+            $nz = 0
+            for ($j = 0; $j -lt $len; $j++) { if ($tmp[$j] -ne 0) { $nz++ } }
+            $nzo = 0
+            for ($j = 0; $j -lt $len; $j++) {
+              if (($va + $j) -lt $orig.Length -and $orig[$va + $j] -ne 0) { $nzo++ }
             }
+            ("0x{0:x8}  0x{1:x}  {2}  {3}  {4}" -f $va, $len, $nz, $nzo, $ok) | Add-Content $fill
           }
           [M]::CloseHandle($h)
+
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dumps\raw" | Out-Null
           $out = "$env:GITHUB_WORKSPACE\dumps\raw\bdcam_dump.exe"
           [IO.File]::WriteAllBytes($out, $buf)
-          $orig = [IO.File]::ReadAllBytes($env:MAIN_EXE)
-          $diff = 0
-          foreach ($s in $secs) {
-            for ($j = 0; $j -lt $s[1]; $j += 4096) {
-              $k = $s[0] + $j
-              if ($k -lt $orig.Length -and $k -lt $buf.Length -and $orig[$k] -ne $buf[$k]) { $diff++ }
-            }
+          Write-Host "dumped $out ($($buf.Length) bytes)"
+          Get-Content $fill | Write-Host
+
+      - name: OEP hint
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $cs = @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class T {
+            [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int a, bool i, int p);
+            [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(int a, bool i, uint id);
+            [DllImport("kernel32.dll")] public static extern uint SuspendThread(IntPtr h);
+            [DllImport("kernel32.dll")] public static extern uint ResumeThread(IntPtr h);
+            [DllImport("kernel32.dll")] public static extern bool GetThreadContext(IntPtr h, byte[] c);
+            [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int s, out IntPtr r);
+            [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
           }
-          "dumped=$out differing_pages=$diff" | Write-Host
+          '@
+          Add-Type -TypeDefinition $cs
+          $proc = Get-Process -Id $env:TARGET_PID
+          $base = [Int64]$proc.MainModule.BaseAddress
+          $ph = [T]::OpenProcess(0x1F0FFF, $false, [int]$env:TARGET_PID)
+          $out = "$env:GITHUB_WORKSPACE\reports\12-oep.txt"
+          ("module_base=0x{0:x}" -f $base) | Set-Content $out
+          foreach ($t in $proc.Threads) {
+            $th = [T]::OpenThread(0x1F0FFF, $false, [uint32]$t.Id)
+            if ($th -eq [IntPtr]::Zero) { continue }
+            [void][T]::SuspendThread($th)
+            $c = New-Object byte[] 1232
+            [BitConverter]::GetBytes([uint32]0x10000B).CopyTo($c, 0x30)
+            if ([T]::GetThreadContext($th, $c)) {
+              $rip = [BitConverter]::ToUInt64($c, 0xF8)
+              $rsp = [BitConverter]::ToUInt64($c, 0x98)
+              ("tid {0} rip=0x{1:x} rsp=0x{2:x}" -f $t.Id, $rip, $rsp) | Add-Content $out
+              if ($rip -ge $base -and $rip -lt ($base + 0x2000000)) {
+                $sb = New-Object byte[] 256
+                $rr = [IntPtr]::Zero
+                if ([T]::ReadProcessMemory($ph, [IntPtr][Int64]$rsp, $sb, 256, [ref]$rr)) {
+                  for ($k = 0; $k -lt 256; $k += 8) {
+                    $v = [BitConverter]::ToUInt64($sb, $k)
+                    if ($v -ge $base -and $v -lt ($base + 0x2000000)) {
+                      ("   stack+{0} -> 0x{1:x} (rva 0x{2:x})" -f $k, $v, ($v - $base)) | Add-Content $out
+                    }
+                  }
+                }
+              }
+            }
+            [void][T]::ResumeThread($th)
+            [void][T]::CloseHandle($th)
+          }
+          if ($ph -ne [IntPtr]::Zero) { [void][T]::CloseHandle($ph) }
+          Get-Content $out | Write-Host
 
       - name: Kill target
         if: always()
