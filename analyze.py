@@ -72,59 +72,74 @@ for m in re.finditer(rb"[\x20-\x7e]{6,}", data):
     if len(L) > 4000: break
 open(os.path.join(rep, f"{tag}-03-filtered-strings.txt"), "w").write("\n".join(L))
 
-t = next((s for s in pe.sections if s.Name.rstrip(b"\x00") == b".text"), None)
+secs = list(pe.sections)
+t = next((s for s in secs if s.Name.rstrip(b"\x00") == b".text"), None)
 if t is None: sys.exit("no .text")
-code = data[t.PointerToRawData:t.PointerToRawData + t.SizeOfRawData]
-base = IB + t.VirtualAddress
-tstart, tend = base, base + t.SizeOfRawData
 
 def func_start(addr):
-    lo = max(tstart, addr - 600)
-    chunk = data[pe.get_offset_from_rva(lo - IB):pe.get_offset_from_rva(addr - IB)]
+    lo = max(IB + t.VirtualAddress, addr - 600)
+    try:
+        a = pe.get_offset_from_rva(lo - IB)
+        b = pe.get_offset_from_rva(addr - IB)
+    except Exception:
+        return addr
+    chunk = data[a:b]
     last = 0
     for m in re.finditer(rb"\xcc{2,}", chunk):
         last = m.end()
     return lo + last if last else lo
 
+def scan(section):
+    code = data[section.PointerToRawData:section.PointerToRawData + section.SizeOfRawData]
+    base = IB + section.VirtualAddress
+    return md.disasm(code, base)
+
 want = {r: lab for lab, r in sites}
 refs, iatrefs, imms = [], [], []
 IMMS = {0x258, 0x927c0, 600, 600000, 10, 3600, 0xE10}
 
-for ins in md.disasm(code, base):
-    o = ins.op_str
-    tgt = None
-    if "rip" in o:
-        m = re.search(r"rip \+ (0x[0-9a-f]+)", o)
-        if m: tgt = ins.address + ins.size + int(m.group(1), 16)
-        else:
-            m = re.search(r"rip - (0x[0-9a-f]+)", o)
-            if m: tgt = ins.address + ins.size - int(m.group(1), 16)
-    if tgt is not None:
-        rv = tgt - IB
-        if rv in want:
-            refs.append((want[rv], rv, ins.address, ins.mnemonic, o))
-        if tgt in iat:
-            iatrefs.append((iat[tgt], ins.address, ins.mnemonic, o))
-    if ins.mnemonic in ("cmp", "sub", "add", "mov", "lea"):
-        m = re.search(r", (0x[0-9a-f]+)$", o)
-        if m and int(m.group(1), 16) in IMMS:
-            imms.append((int(m.group(1), 16), ins.address, ins.mnemonic, o))
+for section in secs:
+    if section.SizeOfRawData == 0: continue
+    try:
+        for ins in scan(section):
+            o = ins.op_str
+            tgt = None
+            if "rip" in o:
+                m = re.search(r"rip \+ (0x[0-9a-f]+)", o)
+                if m: tgt = ins.address + ins.size + int(m.group(1), 16)
+                else:
+                    m = re.search(r"rip - (0x[0-9a-f]+)", o)
+                    if m: tgt = ins.address + ins.size - int(m.group(1), 16)
+            if tgt is not None:
+                rv = tgt - IB
+                if rv in want:
+                    refs.append((want[rv], rv, ins.address, ins.mnemonic, o))
+                if tgt in iat:
+                    iatrefs.append((iat[tgt], ins.address, ins.mnemonic, o))
+            if ins.mnemonic in ("cmp", "sub", "add", "mov", "lea"):
+                m = re.search(r", (0x[0-9a-f]+)$", o)
+                if m and int(m.group(1), 16) in IMMS:
+                    imms.append((int(m.group(1), 16), ins.address, ins.mnemonic, o))
+    except Exception as ex:
+        print("scan error", section.Name, ex)
 
 L = ["== STRING XREFS =="]
-for lab, rv, a, mn, o in refs[:400]:
-    off = pe.get_offset_from_rva(a - IB)
+for lab, rv, a, mn, o in refs[:600]:
+    try: off = pe.get_offset_from_rva(a - IB)
+    except Exception: continue
     L.append(f"{lab} -> str@{hex(rv)} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
     L.append(f"   ctx {ctx(off)}")
 open(os.path.join(rep, f"{tag}-04-string-xrefs.txt"), "w").write("\n".join(L) or "none")
 
 L = ["== IAT XREFS =="]
-for nm, a, mn, o in iatrefs[:2000]:
+for nm, a, mn, o in iatrefs[:3000]:
     L.append(f"{nm} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
 open(os.path.join(rep, f"{tag}-05-iat-xrefs.txt"), "w").write("\n".join(L) or "none")
 
 L = ["== IMMEDIATES =="]
-for v, a, mn, o in imms[:2000]:
-    off = pe.get_offset_from_rva(a - IB)
+for v, a, mn, o in imms[:3000]:
+    try: off = pe.get_offset_from_rva(a - IB)
+    except Exception: continue
     L.append(f"{hex(v)} at {hex(a)} func~{hex(func_start(a))} : {mn} {o}")
     L.append(f"   ctx {ctx(off)}")
 open(os.path.join(rep, f"{tag}-06-immediates.txt"), "w").write("\n".join(L) or "none")
