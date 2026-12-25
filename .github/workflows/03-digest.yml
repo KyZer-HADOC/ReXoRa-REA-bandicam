@@ -34,10 +34,14 @@ jobs:
           add reports/10-dump-summary.txt 20
           add reports/11-section-fill.txt 30
           add reports/12-oep.txt 60
+          add reports/13-diag.txt 130
+          for f in reports/*-02-strings.txt; do
+            [ -f "$f" ] && add "$f" 60
+          done
           for f in reports/*-01-pe.txt; do
             [ -f "$f" ] || continue
-            echo "===== $f (headers) =====" >> "$OUT"
-            sed -n '1,12p' "$f" >> "$OUT"
+            echo "===== $f (imports) =====" >> "$OUT"
+            sed -n '/== IMPORTS ==/,+30p' "$f" >> "$OUT"
             echo >> "$OUT"
           done
           for f in reports/*-04-string-xrefs.txt; do
