@@ -1,0 +1,80 @@
+name: Inspect Bandicam installer metadata
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          if (-not (Test-Path ".\bdcamsetup.exe")) {
+            throw "bdcamsetup.exe was not found in the repository root."
+          }
+
+      - name: Install 7-Zip
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) {
+            choco install 7zip -y --no-progress
+          }
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) {
+            throw "7-Zip is not available."
+          }
+          "SEVEN_ZIP=$sevenZip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Create safe metadata and archive inventory
+        shell: pwsh
+        run: |
+          $file = Get-Item ".\bdcamsetup.exe"
+          $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($file.FullName)
+          $signature = Get-AuthenticodeSignature $file.FullName
+          $hash = Get-FileHash $file.FullName -Algorithm SHA256
+
+          $report = @()
+          $report += "ReXoRa REA - Installer inspection report"
+          $report += "Generated UTC: $([DateTime]::UtcNow.ToString('o'))"
+          $report += ""
+          $report += "FILE"
+          $report += "Name: $($file.Name)"
+          $report += "Size bytes: $($file.Length)"
+          $report += "SHA256: $($hash.Hash)"
+          $report += ""
+          $report += "VERSION RESOURCE"
+          $report += "FileDescription: $($version.FileDescription)"
+          $report += "ProductName: $($version.ProductName)"
+          $report += "CompanyName: $($version.CompanyName)"
+          $report += "FileVersion: $($version.FileVersion)"
+          $report += "ProductVersion: $($version.ProductVersion)"
+          $report += ""
+          $report += "AUTHENTICODE"
+          $report += "Status: $($signature.Status)"
+          $report += "StatusMessage: $($signature.StatusMessage)"
+          if ($signature.SignerCertificate) {
+            $report += "Signer: $($signature.SignerCertificate.Subject)"
+          }
+          $report += ""
+          $report += "ARCHIVE CONTENTS (7-Zip listing only; no files extracted)"
+          $listing = & $env:SEVEN_ZIP l -slt $file.FullName 2>&1
+          $report += ($listing | Select-Object -First 500 | ForEach-Object { "$_" })
+
+          New-Item -ItemType Directory -Force -Path "inspection" | Out-Null
+          $report | Set-Content -Path "inspection\installer-report.txt" -Encoding UTF8
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReXoRa-installer-inspection
+          path: inspection/installer-report.txt
+          if-no-files-found: error
+          retention-days: 7
