@@ -1,0 +1,8 @@
+Installer SHA256: 0C21107D93FF31997B32716257498C37C0C4E9E47D48ED49278A7857AC98EF64
+Detected kind: nsis
+Main exe: D:\a\_temp\unpacked\bdcam.exe
+FileVersion: 8.2.2.2531
+ProductVersion: 8.2.2.2531
+ProductName: bdcam
+CompanyName: Bandicam Company
+Signature: Valid / Signature verified.

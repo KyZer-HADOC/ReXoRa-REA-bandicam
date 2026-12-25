@@ -1,0 +1,73 @@
+TARGET bdcam.exe
+SHA256 9a6bfaa7e45aced989e7685a4e35cf4425c189d58c06243d20d9c6018ef2036f
+MACHINE 0x8664 TS 1758180877 IMAGEBASE 0x140000000 EP 0xe32058
+SUBSYSTEM 2 SECTIONS 13
+
+== SECTIONS ==
+.text va=0x1000 vs=0x42b020 raw=0x600 rs=0x42b200 chr=0x60000020
+.rdata va=0x42d000 vs=0x11cc88 raw=0x42b800 rs=0x11ce00 chr=0x40000040
+.data va=0x54a000 vs=0x683b8 raw=0x548600 rs=0x5ea00 chr=0xc0000040
+.pdata va=0x5b3000 vs=0x2ac30 raw=0x5a7000 rs=0x2ae00 chr=0x40000040
+.BANDISH va=0x5de000 vs=0x18 raw=0x5d1e00 rs=0x200 chr=0xd0000040
+         va=0x5df000 vs=0xbeab0 raw=0x5d2000 rs=0x29200 chr=0x40000040
+.reloc va=0x69e000 vs=0x18608 raw=0x5fb200 rs=0x18800 chr=0x40000040
+.idata va=0x6b7000 vs=0x1000 raw=0x613a00 rs=0x800 chr=0xc0000040
+.tls va=0x6b8000 vs=0x1000 raw=0x614200 rs=0x200 chr=0xc0000000
+.rsrc va=0x6b9000 vs=0xc200 raw=0x614400 rs=0xc200 chr=0x40000040
+.themida va=0x6c6000 vs=0x76c000 raw=0x620600 rs=0x0 chr=0xe0000060
+.boot va=0xe32000 vs=0x4a9c00 raw=0x620600 rs=0x4a9c00 chr=0x60000060
+.reloc va=0x12dc000 vs=0x1000 raw=0xaca200 rs=0x10 chr=0x40000000
+
+== IMPORTS ==
+[kernel32.dll]
+  0x1406b7578 GetModuleHandleA
+[USER32.dll]
+  0x1406b7588 DeferWindowPos
+[GDI32.dll]
+  0x1406b7598 CreateRectRgnIndirect
+[COMDLG32.dll]
+  0x1406b75a8 GetOpenFileNameW
+[WINSPOOL.DRV]
+  0x1406b75b8 DocumentPropertiesW
+[ADVAPI32.dll]
+  0x1406b75c8 InitializeSecurityDescriptor
+[SHELL32.dll]
+  0x1406b75d8 SHGetDesktopFolder
+[COMCTL32.dll]
+  0x1406b75e8 InitCommonControlsEx
+[SHLWAPI.dll]
+  0x1406b75f8 PathIsDirectoryW
+[UxTheme.dll]
+  0x1406b7608 IsThemeBackgroundPartiallyTransparent
+[ole32.dll]
+  0x1406b7618 RevokeDragDrop
+[OLEAUT32.dll]
+  0x1406b7628 VariantTimeToSystemTime
+[gdiplus.dll]
+  0x1406b7638 GdipDrawLineI
+[oledlg.dll]
+  0x1406b7648 OleUIBusyW
+[urlmon.dll]
+  0x1406b7658 CoInternetCombineUrl
+[VERSION.dll]
+  0x1406b7668 GetFileVersionInfoSizeW
+[pdh.dll]
+  0x1406b7678 PdhAddCounterW
+[WININET.dll]
+  0x1406b7688 InternetCanonicalizeUrlW
+[dwmapi.dll]
+  0x1406b7698 DwmExtendFrameIntoClientArea
+[CRYPT32.dll]
+  0x1406b76a8 CertFindCertificateInStore
+[HTTPAPI.dll]
+  0x1406b76b8 HttpCreateHttpHandle
+[PROPSYS.dll]
+  0x1406b76c8 PropVariantToString
+[WINMM.dll]
+  0x1406b76d8 timeKillEvent
+[MSVFW32.dll]
+  0x1406b76e8 ICInfo
+[OLEACC.dll]
+  0x1406b76f8 CreateStdAccessibleObject
+[IMM32.dll]
+  0x1406b7708 ImmReleaseContext
