@@ -1,0 +1,59 @@
+name: 03 - Digest reports
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs: 
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build digest
+        run: |
+          set -e
+          OUT=reports/DIGEST.txt
+          : > "$OUT"
+          add() {
+            if [ -f "$1" ]; then
+              echo "===== $1 =====" >> "$OUT"
+              head -n "${2:-100}" "$1" >> "$OUT"
+              echo >> "$OUT"
+            else
+              echo "===== $1 : MISSING =====" >> "$OUT"
+            fi
+          }
+          echo "run files: $(ls reports | wc -l)" >> "$OUT"
+          echo >> "$OUT"
+          add reports/09-run.txt 20
+          add reports/10-dump-summary.txt 20
+          for f in reports/*-01-pe.txt; do
+            [ -f "$f" ] || continue
+            echo "===== $f (sections only) =====" >> "$OUT"
+            sed -n '1,25p' "$f" >> "$OUT"
+            echo >> "$OUT"
+          done
+          for f in reports/*-04-string-xrefs.txt; do
+            [ -f "$f" ] && add "$f" 80
+          done
+          for f in reports/*-05-iat-xrefs.txt; do
+            [ -f "$f" ] && add "$f" 60
+          done
+          for f in reports/*-06-immediates.txt; do
+            [ -f "$f" ] && add "$f" 50
+          done
+          wc -l "$OUT"
+
+      - name: Commit digest
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/DIGEST.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "recon: digest"
+          git push
