@@ -6,7 +6,7 @@ on:
 permissions:
   contents: write
 
-jobs: 
+jobs:
   digest:
     runs-on: ubuntu-latest
     steps:
@@ -32,20 +32,22 @@ jobs:
           echo >> "$OUT"
           add reports/09-run.txt 20
           add reports/10-dump-summary.txt 20
+          add reports/11-section-fill.txt 30
+          add reports/12-oep.txt 60
           for f in reports/*-01-pe.txt; do
             [ -f "$f" ] || continue
-            echo "===== $f (sections only) =====" >> "$OUT"
-            sed -n '1,25p' "$f" >> "$OUT"
+            echo "===== $f (headers) =====" >> "$OUT"
+            sed -n '1,12p' "$f" >> "$OUT"
             echo >> "$OUT"
           done
           for f in reports/*-04-string-xrefs.txt; do
-            [ -f "$f" ] && add "$f" 80
+            [ -f "$f" ] && add "$f" 120
           done
           for f in reports/*-05-iat-xrefs.txt; do
-            [ -f "$f" ] && add "$f" 60
+            [ -f "$f" ] && add "$f" 80
           done
           for f in reports/*-06-immediates.txt; do
-            [ -f "$f" ] && add "$f" 50
+            [ -f "$f" ] && add "$f" 60
           done
           wc -l "$OUT"
 
