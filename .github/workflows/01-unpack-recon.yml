@@ -1,0 +1,262 @@
+name: 01 - Unpack installer and dump recon
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer:
+        description: Installer path in repo
+        default: bdcamsetup.exe
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rea-unpack
+  cancel-in-progress: true
+
+jobs:
+  unpack:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $p = "${{ inputs.installer }}"
+          if (-not (Test-Path $p)) { throw "not found: $p" }
+          $h = (Get-FileHash $p -Algorithm SHA256).Hash
+          "INSTALLER_SHA256=$h" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Tooling
+        shell: pwsh
+        run: |
+          python -m pip install --quiet --disable-pip-version-check pefile capstone
+          $seven = "C:\Program Files\7-Zip\7z.exe"
+          if (-not (Test-Path $seven)) { choco install 7zip -y --no-progress }
+          "SEVEN=$seven" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Detect installer type
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes("${{ inputs.installer }}")
+          $len = [Math]::Min(4000000, $bytes.Length)
+          $head = [Text.Encoding]::Latin1.GetString($bytes, 0, $len)
+          $kind = "unknown"
+          if ($head -match 'Inno Setup') { $kind = "inno" }
+          elseif ($head -match 'Nullsoft') { $kind = "nsis" }
+          elseif ($head -match '7z\xBC\xAF') { $kind = "sfx7z" }
+          elseif ($head -match 'Bandisoft|BANDISOFT') { $kind = "bandisoft" }
+          "KIND=$kind" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "detected: $kind"
+
+      - name: Extract payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $src = (Resolve-Path "${{ inputs.installer }}").Path
+          $out = "$env:RUNNER_TEMP\unpacked"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          # A) direct archive extraction
+          & $env:SEVEN x $src "-o$out" -y 2>&1 | Select-Object -Last 5
+
+          function Find-Main { Get-ChildItem -Path $out -Recurse -Filter bdcam.exe -ErrorAction SilentlyContinue |
+                               Where-Object { $_.Length -gt 3000000 } | Select-Object -First 1 }
+
+          $main = Find-Main
+          if ($main) { Write-Host "found via 7z: $($main.FullName)" }
+          else {
+            # B) silent install
+            $dir = "C:\bdcam-install"
+            Write-Host "falling back to silent install"
+            $args = @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$dir","/S","/D=$dir")
+            try { Start-Process -FilePath $src -ArgumentList $args -Wait -TimeoutSec 600 } catch { Write-Host $_ }
+            Start-Sleep -Seconds 5
+            Get-Process bdcam -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (Test-Path $dir) { Get-ChildItem $dir -Recurse -File | Copy-Item -Destination $out -Force -ErrorAction SilentlyContinue }
+            $main = Find-Main
+          }
+          if (-not $main) { throw "bdcam.exe not recovered (kind=$env:KIND)" }
+          "MAIN_EXE=$($main.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Get-ChildItem $out -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Write analyzer
+        shell: pwsh
+        run: |
+          $py = @'
+          import os, re, sys, hashlib
+          import pefile
+          from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_MODE_32
+
+          target = sys.argv[1]
+          root = os.environ.get("GITHUB_WORKSPACE", ".")
+          rep = os.path.join(root, "reports")
+          os.makedirs(rep, exist_ok=True)
+
+          data = open(target, "rb").read()
+          pe = pefile.PE(data=data, fast_load=False)
+          md = Cs(CS_ARCH_X86, CS_MODE_64 if pe.FILE_HEADER.Machine == 0x8664 else CS_MODE_32)
+
+          def rva_of(off):
+              try: return pe.get_rva_from_offset(off)
+              except Exception: return None
+
+          def find_all(needle):
+              out, s = [], 0
+              while True:
+                  i = data.find(needle, s)
+                  if i < 0: return out
+                  r = rva_of(i)
+                  if r is not None: out.append(r)
+                  s = i + 1
+
+          def ctx(off, n=32):
+              return data[max(0, off-n):off+n].hex()
+
+          L = []
+          L.append(f"TARGET {os.path.basename(target)}")
+          L.append(f"SHA256 {hashlib.sha256(data).hexdigest()}")
+          L.append(f"MACHINE {hex(pe.FILE_HEADER.Machine)} TS {pe.FILE_HEADER.TimeDateStamp} "
+                   f"IMAGEBASE {hex(pe.OPTIONAL_HEADER.ImageBase)} EP {hex(pe.OPTIONAL_HEADER.AddressOfEntryPoint)}")
+          L.append(f"SUBSYSTEM {pe.OPTIONAL_HEADER.Subsystem} SECTIONS {pe.FILE_HEADER.NumberOfSections}")
+          L.append("")
+          L.append("== SECTIONS ==")
+          for s in pe.sections:
+              L.append(f"{s.Name.rstrip(chr(0).encode()).decode(errors='replace')} va={hex(s.VirtualAddress)} "
+                       f"vs={hex(s.Misc_VirtualSize)} raw={hex(s.PointerToRawData)} rs={hex(s.SizeOfRawData)} "
+                       f"chr={hex(s.Characteristics)}")
+          L.append("")
+          L.append("== IMPORTS ==")
+          iat = {}
+          for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+              L.append(f"[{e.dll.decode(errors='replace')}]")
+              for imp in e.imports:
+                  nm = imp.name.decode(errors="replace") if imp.name else f"ord{imp.ordinal}"
+                  iat[imp.address] = nm
+                  L.append(f"  {hex(imp.address)} {nm}")
+
+          open(os.path.join(rep, "01-pe.txt"), "w").write("\n".join(L))
+
+          KEY = {
+            "watermark": ["www.bandicam.com"],
+            "trial": ["Trial", "trial version", "Unregistered", "unregistered"],
+            "reg": ["Registration", "registration", "Serial", "serial number", "Register"],
+            "limit": ["10 minutes", "10 min", "time limit", "Recording Time"],
+          }
+
+          L = ["== KEY STRINGS (ascii + utf16) =="]
+          sites = []
+          for label, needles in KEY.items():
+              for n in needles:
+                  for enc, tag in ((n.encode(), "a"), (n.encode("utf-16-le"), "u")):
+                      for r in find_all(enc):
+                          L.append(f"{label:10} {tag} rva={hex(r)}")
+                          sites.append((label, r))
+          open(os.path.join(rep, "02-strings.txt"), "w").write("\n".join(L) or "none")
+
+          L = ["== FILTERED STRING TABLE =="]
+          pat = re.compile(rb"[\x20-\x7e]{6,}")
+          for m in pat.finditer(data):
+              s = m.group().decode("ascii")
+              if re.search(r"(?i)trial|watermark|bandicam|regist|serial|licen|expire|purchase|10 min", s):
+                  r = rva_of(m.start())
+                  if r is not None: L.append(f"{hex(r)} {s[:110]}")
+              if len(L) > 4000: break
+          open(os.path.join(rep, "03-filtered-strings.txt"), "w").write("\n".join(L))
+
+          text = [s for s in pe.sections if s.Name.rstrip(b"\x00") == b".text"]
+          if not text:
+              sys.exit("no .text")
+          t = text[0]
+          code = data[t.PointerToRawData:t.PointerToRawData + t.SizeOfRawData]
+          base = pe.OPTIONAL_HEADER.ImageBase + t.VirtualAddress
+
+          refs, iatrefs, imms = [], [], []
+          IMMS = {0x258, 0x927c0, 600, 600000, 10, 3600, 0xE10}
+          want = {r: lab for lab, r in sites}
+          want_va = {pe.OPTIONAL_HEADER.ImageBase + r: lab for lab, r in sites}
+
+          for ins in md.disasm(code, base):
+              o = ins.op_str
+              tgt = None
+              if "rip" in o:
+                  m = re.search(r"rip \+ (0x[0-9a-f]+)", o)
+                  if m: tgt = ins.address + ins.size + int(m.group(1), 16)
+                  else:
+                      m = re.search(r"rip - (0x[0-9a-f]+)", o)
+                      if m: tgt = ins.address + ins.size - int(m.group(1), 16)
+              if tgt is not None:
+                  rva = tgt - pe.OPTIONAL_HEADER.ImageBase
+                  if rva in want:
+                      refs.append((want[rva], rva, ins.address, ins.mnemonic, o))
+                  if tgt in iat:
+                      iatrefs.append((iat[tgt], ins.address, ins.mnemonic, o))
+              if ins.mnemonic in ("cmp", "sub", "add", "mov", "lea"):
+                  m = re.search(r", (0x[0-9a-f]+)$", o)
+                  if m and int(m.group(1), 16) in IMMS:
+                      imms.append((int(m.group(1), 16), ins.address, ins.mnemonic, o))
+
+          L = ["== STRING XREFS =="]
+          for lab, rva, a, mn, o in refs[:400]:
+              off = pe.get_offset_from_rva(a - pe.OPTIONAL_HEADER.ImageBase)
+              L.append(f"{lab} -> str@{hex(rva)} at {hex(a)} : {mn} {o}")
+              L.append(f"   ctx {ctx(off)}")
+          open(os.path.join(rep, "04-string-xrefs.txt"), "w").write("\n".join(L) or "none")
+
+          L = ["== IAT XREFS (winapi call sites) =="]
+          for nm, a, mn, o in iatrefs[:1500]:
+              L.append(f"{nm} at {hex(a)} : {mn} {o}")
+          open(os.path.join(rep, "05-iat-xrefs.txt"), "w").write("\n".join(L) or "none")
+
+          L = ["== IMMEDIATE CANDIDATES (600 / 600000 / 10 / 3600) =="]
+          for v, a, mn, o in imms[:1500]:
+              off = pe.get_offset_from_rva(a - pe.OPTIONAL_HEADER.ImageBase)
+              L.append(f"{hex(v)} ({v}) at {hex(a)} : {mn} {o}")
+              L.append(f"   ctx {ctx(off)}")
+          open(os.path.join(rep, "06-immediates.txt"), "w").write("\n".join(L) or "none")
+
+          print("reports written to", rep)
+          '@
+          Set-Content -Path "$env:GITHUB_WORKSPACE\analyze.py" -Value $py -Encoding utf8
+
+      - name: Run analyzer
+        shell: pwsh
+        run: python "$env:GITHUB_WORKSPACE\analyze.py" "$env:MAIN_EXE"
+
+      - name: Installer metadata
+        shell: pwsh
+        run: |
+          $vi = [Diagnostics.FileVersionInfo]::GetVersionInfo("$env:MAIN_EXE")
+          $sig = Get-AuthenticodeSignature "$env:MAIN_EXE"
+          @(
+            "Installer SHA256: $env:INSTALLER_SHA256",
+            "Detected kind: $env:KIND",
+            "Main exe: $($env:MAIN_EXE)",
+            "FileVersion: $($vi.FileVersion)",
+            "ProductVersion: $($vi.ProductVersion)",
+            "ProductName: $($vi.ProductName)",
+            "CompanyName: $($vi.CompanyName)",
+            "Signature: $($sig.Status) / $($sig.StatusMessage)"
+          ) | Set-Content "$env:GITHUB_WORKSPACE\reports\00-summary.txt" -Encoding utf8
+
+      - name: Upload unpacked payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandicam-unpacked
+          path: ${{ runner.temp }}/unpacked
+          retention-days: 14
+
+      - name: Commit reports
+        shell: pwsh
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports
+          git diff --cached --quiet; if ($LASTEXITCODE -eq 0) { exit 0 }
+          git commit -m "recon: unpack + analysis reports"
+          git push
