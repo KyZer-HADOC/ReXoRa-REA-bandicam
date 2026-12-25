@@ -1,0 +1,170 @@
+name: 02 - Runtime unpack and dump
+
+on:
+  workflow_dispatch:
+    inputs:
+      wait_seconds:
+        description: Seconds to let Themida finish unpacking
+        default: "25"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rea-dump
+  cancel-in-progress: true
+
+jobs:
+  dump:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract payload to run dir
+        shell: pwsh
+        run: |
+          $seven = "C:\Program Files\7-Zip\7z.exe"
+          if (-not (Test-Path $seven)) { choco install 7zip -y --no-progress }
+          $run = "$env:RUNNER_TEMP\run"
+          New-Item -ItemType Directory -Force -Path $run | Out-Null
+          & $seven x ".\bdcamsetup.exe" "-o$run" -y | Out-Null
+          $main = Get-ChildItem $run -Recurse -Filter bdcam.exe |
+                  Where-Object { $_.Length -gt 3000000 } | Select-Object -First 1
+          if (-not $main) { throw "bdcam.exe not found" }
+          "RUN_DIR=$($main.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
+          "MAIN_EXE=$($main.FullName)" | Out-File $env:GITHUB_ENV -Append
+          "ORIG_SHA256=$((Get-FileHash $main.FullName -Algorithm SHA256).Hash)" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Tooling
+        shell: pwsh
+        run: |
+          choco install pesieve -y --no-progress
+          python -m pip install --quiet --disable-pip-version-check pefile capstone
+
+      - name: Launch target
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath $env:MAIN_EXE -WorkingDirectory $env:RUN_DIR -PassThru
+          "TARGET_PID=$($p.Id)" | Out-File $env:GITHUB_ENV -Append
+          Start-Sleep -Seconds ${{ inputs.wait_seconds }}
+          $p.Refresh()
+          if ($p.HasExited) { throw "target exited (code $($p.ExitCode))" }
+          Write-Host "alive, pid $($p.Id)"
+
+      - name: pe-sieve dump with import rebuild
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ps = Get-ChildItem "C:\ProgramData\chocolatey" -Recurse -Filter "pe-sieve64.exe" -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+          if (-not $ps) { Write-Host "pe-sieve missing"; exit 0 }
+          & $ps.FullName /pid $env:TARGET_PID /dm /hooks /shellc /imp 3 /o "$env:GITHUB_WORKSPACE\dumps\pesieve" 2>&1 | Out-String | Write-Host
+
+      - name: Raw image dump
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $cs = @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class M {
+            [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int a, bool i, int p);
+            [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int s, out IntPtr r);
+            [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+          }
+          '@
+          Add-Type -TypeDefinition $cs
+          $h = [M]::OpenProcess(0x1F0FFF, $false, [int]$env:TARGET_PID)
+          if ($h -eq [IntPtr]::Zero) { throw "OpenProcess failed" }
+
+          $proc = Get-Process -Id $env:TARGET_PID
+          $base = [Int64]$proc.MainModule.BaseAddress
+          $hdr = New-Object byte[] 0x1000
+          $r = [IntPtr]::Zero
+          [void][M]::ReadProcessMemory($h, [IntPtr]$base, $hdr, 0x1000, [ref]$r)
+
+          $e = [BitConverter]::ToInt32($hdr, 0x3C)
+          $nsec = [BitConverter]::ToUInt16($hdr, $e + 6)
+          $optsz = [BitConverter]::ToUInt16($hdr, $e + 20)
+          $sizeimg = [BitConverter]::ToUInt32($hdr, $e + 24 + 56)
+          $sizehdr = [BitConverter]::ToUInt32($hdr, $e + 24 + 60)
+
+          $buf = New-Object byte[] ($sizeimg)
+          [Array]::Copy($hdr, 0, $buf, 0, [Math]::Min([int]$sizehdr, 0x1000))
+
+          $secs = @()
+          $so = $e + 24 + $optsz
+          for ($i = 0; $i -lt $nsec; $i++) {
+            $b = $so + ($i * 40)
+            $va = [BitConverter]::ToUInt32($hdr, $b + 12)
+            $rs = [BitConverter]::ToUInt32($hdr, $b + 16)
+            $secs += ,@($va, $rs)
+            if ($rs -gt 0) {
+              $tmp = New-Object byte[] $rs
+              if ([M]::ReadProcessMemory($h, [IntPtr]($base + $va), $tmp, $rs, [ref]$r)) {
+                [Array]::Copy($tmp, 0, $buf, $va, $rs)
+              }
+            }
+          }
+          [M]::CloseHandle($h)
+
+          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dumps\raw" | Out-Null
+          $out = "$env:GITHUB_WORKSPACE\dumps\raw\bdcam_dump.exe"
+          [IO.File]::WriteAllBytes($out, $buf)
+
+          $orig = [IO.File]::ReadAllBytes($env:MAIN_EXE)
+          $diff = 0
+          for ($i = 0; $i -lt $secs.Count; $i++) {
+            $va = $secs[$i][0]; $rs = $secs[$i][1]
+            for ($j = 0; $j -lt $rs; $j += 4096) {
+              $k = $va + $j
+              if ($k -lt $orig.Length -and $k -lt $buf.Length -and $orig[$k] -ne $buf[$k]) { $diff++ }
+            }
+          }
+          "dumped $out  differing-pages=$diff" | Write-Host
+
+      - name: Kill target
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process -Id $env:TARGET_PID -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Analyze dumps
+        shell: pwsh
+        run: |
+          $cands = @()
+          if (Test-Path "dumps") {
+            $cands = Get-ChildItem "dumps" -Recurse -Include *.exe -File -ErrorAction SilentlyContinue |
+                     Where-Object { $_.Length -gt 3000000 }
+          }
+          "Dumps found: $($cands.Count)" | Out-File "$env:GITHUB_WORKSPACE\reports\10-dump-summary.txt" -Append
+          foreach ($c in $cands) {
+            "== $($c.FullName) $($c.Length) $((Get-FileHash $c.FullName -Algorithm SHA256).Hash)" |
+              Out-File "$env:GITHUB_WORKSPACE\reports\10-dump-summary.txt" -Append
+            python "$env:GITHUB_WORKSPACE\analyze.py" $c.FullName
+            $tag = ($c.BaseName -replace '[^\w]','_')
+            Get-ChildItem "$env:GITHUB_WORKSPACE\reports" -Filter "0[1-6]-*.txt" | ForEach-Object {
+              Move-Item $_.FullName "$env:GITHUB_WORKSPACE\reports\$tag-$($_.Name)" -Force
+            }
+          }
+
+      - name: Upload dumps
+        uses: actions/upload-artifact@v4
+        with:
+          name: bdcam-unpacked-dump
+          path: dumps
+          retention-days: 14
+
+      - name: Commit reports
+        shell: pwsh
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports
+          git diff --cached --quiet; if ($LASTEXITCODE -eq 0) { exit 0 }
+          git commit -m "recon: runtime unpack dump analysis"
+          git push
